@@ -1390,8 +1390,14 @@ void loonggpu_bo_fence(struct loonggpu_bo *bo, struct dma_fence *fence,
 		     bool shared)
 {
 	struct dma_resv *resv = to_dma_resv(bo);
+	int r;
 
-	/* TODO ref https://git.kernel.org/torvalds/c/c8d4c18bfbc4 */
+	r = dma_resv_reserve_fences(resv, 1);
+	if (r) {
+		/* As last resort on OOM we block for the fence */
+		dma_fence_wait(fence, false);
+		return;
+	}
 
 	dma_resv_add_fence(resv, fence, shared ? DMA_RESV_USAGE_READ :
 						 DMA_RESV_USAGE_WRITE);
