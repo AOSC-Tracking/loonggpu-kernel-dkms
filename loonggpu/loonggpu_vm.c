@@ -264,9 +264,7 @@ int loonggpu_vm_validate_pt_bos(struct loonggpu_device *ldev, struct loonggpu_vm
 		}
 
 		if (bo->tbo.type != ttm_bo_type_kernel) {
-			spin_lock(&vm->moved_lock);
 			list_move(&bo_base->vm_status, &vm->moved);
-			spin_unlock(&vm->moved_lock);
 		} else {
 			if (vm->use_cpu_for_update)
 				r = loonggpu_bo_kmap(bo, NULL);
@@ -1414,11 +1412,6 @@ int loonggpu_vm_bo_update(struct loonggpu_device *ldev,
 			return r;
 	}
 
-
-	spin_lock(&vm->moved_lock);
-	list_del_init(&bo_va->base.vm_status);
-	spin_unlock(&vm->moved_lock);
-
 	/*
 	 * If the BO is not in its preferred location add it back to
 	 * the evicted list so that it gets validated again on the
@@ -1428,9 +1421,13 @@ int loonggpu_vm_bo_update(struct loonggpu_device *ldev,
 		u32 mem_type = bo->tbo.resource->mem_type;
 
 		if (!(bo->preferred_domains & loonggpu_mem_type_to_domain(mem_type)))
-			list_add_tail(&bo_va->base.vm_status, &vm->evicted);
+			list_move_tail(&bo_va->base.vm_status, &vm->evicted);
 		else
-			list_add(&bo_va->base.vm_status, &vm->idle);
+			list_move(&bo_va->base.vm_status, &vm->idle);
+	} else {
+		spin_lock(&vm->invalidated_lock);
+		list_del_init(&bo_va->base.vm_status);
+		spin_unlock(&vm->invalidated_lock);
 	}
 
 	list_splice_init(&bo_va->invalids, &bo_va->valids);
@@ -1529,41 +1526,41 @@ int loonggpu_vm_handle_moved(struct loonggpu_device *ldev,
 			   struct loonggpu_vm *vm)
 {
 	struct loonggpu_bo_va *bo_va, *tmp;
-	struct list_head moved;
+	struct dma_resv *resv;
 	bool clear;
 	int r;
 
-	INIT_LIST_HEAD(&moved);
-	spin_lock(&vm->moved_lock);
-	list_splice_init(&vm->moved, &moved);
-	spin_unlock(&vm->moved_lock);
-
-	list_for_each_entry_safe(bo_va, tmp, &moved, base.vm_status) {
-		struct dma_resv *resv = to_dma_resv(bo_va->base.bo);
-		struct dma_resv *root_resv = to_dma_resv(vm->root.base.bo);
-
+	list_for_each_entry_safe(bo_va, tmp, &vm->moved, base.vm_status) {
 		/* Per VM BOs never need to bo cleared in the page tables */
-		if (resv == root_resv)
-			clear = false;
+		r = loonggpu_vm_bo_update(ldev, bo_va, false);
+		if (r)
+			return r;
+	}
+
+	spin_lock(&vm->invalidated_lock);
+	while (!list_empty(&vm->invalidated)) {
+		bo_va = list_first_entry(&vm->invalidated, struct loonggpu_bo_va,
+								 base.vm_status);
+		resv = bo_va->base.bo->tbo.base.resv;
+		spin_unlock(&vm->invalidated_lock);
+
 		/* Try to reserve the BO to avoid clearing its ptes */
-		else if (!loonggpu_vm_debug && dma_resv_trylock(resv))
+		if (!loonggpu_vm_debug && dma_resv_trylock(resv))
 			clear = false;
 		/* Somebody else is using the BO right now */
 		else
 			clear = true;
 
 		r = loonggpu_vm_bo_update(ldev, bo_va, clear);
-		if (r) {
-			spin_lock(&vm->moved_lock);
-			list_splice(&moved, &vm->moved);
-			spin_unlock(&vm->moved_lock);
+		if (r)
 			return r;
-		}
 
-		if (!clear && resv != root_resv)
+		if (!clear)
 			dma_resv_unlock(resv);
 
+		spin_lock(&vm->invalidated_lock);
 	}
+	spin_unlock(&vm->invalidated_lock);
 
 	return 0;
 }
@@ -1628,11 +1625,8 @@ static void loonggpu_vm_bo_insert_map(struct loonggpu_device *ldev,
 		resv = to_dma_resv(bo);
 		root_resv = to_dma_resv(vm->root.base.bo);
 
-		if (resv == root_resv && !bo_va->base.moved) {
-			spin_lock(&vm->moved_lock);
+		if (resv == root_resv && !bo_va->base.moved)
 			list_move(&bo_va->base.vm_status, &vm->moved);
-			spin_unlock(&vm->moved_lock);
-		}
 	}
 
 	trace_loonggpu_vm_bo_map(bo_va, mapping);
@@ -1985,9 +1979,9 @@ void loonggpu_vm_bo_rmv(struct loonggpu_device *ldev,
 
 	list_del(&bo_va->base.bo_list);
 
-	spin_lock(&vm->moved_lock);
+	spin_lock(&vm->invalidated_lock);
 	list_del(&bo_va->base.vm_status);
-	spin_unlock(&vm->moved_lock);
+	spin_unlock(&vm->invalidated_lock);
 
 	list_for_each_entry_safe(mapping, next, &bo_va->valids, list) {
 		list_del(&mapping->list);
@@ -2046,10 +2040,12 @@ void loonggpu_vm_bo_invalidate(struct loonggpu_device *ldev,
 
 		if (bo->tbo.type == ttm_bo_type_kernel) {
 			list_move(&bo_base->vm_status, &vm->relocated);
-		} else {
-			spin_lock(&bo_base->vm->moved_lock);
+		} else if (bo->tbo.base.resv == vm->root.base.bo->tbo.base.resv) {
 			list_move(&bo_base->vm_status, &vm->moved);
-			spin_unlock(&bo_base->vm->moved_lock);
+		} else {
+			spin_lock(&vm->invalidated_lock);
+			list_move(&bo_base->vm_status, &vm->invalidated);
+			spin_unlock(&vm->invalidated_lock);
 		}
 	}
 }
@@ -2178,9 +2174,10 @@ int loonggpu_vm_init(struct loonggpu_device *ldev, struct loonggpu_vm *vm,
 	vm->reserved_vmid = NULL;
 	INIT_LIST_HEAD(&vm->evicted);
 	INIT_LIST_HEAD(&vm->relocated);
-	spin_lock_init(&vm->moved_lock);
 	INIT_LIST_HEAD(&vm->moved);
 	INIT_LIST_HEAD(&vm->idle);
+	INIT_LIST_HEAD(&vm->invalidated);
+	spin_lock_init(&vm->invalidated_lock);
 	INIT_LIST_HEAD(&vm->freed);
 
 	/* create scheduler entity for page table updates */
