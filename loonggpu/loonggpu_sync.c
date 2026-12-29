@@ -229,11 +229,10 @@ struct dma_fence *loonggpu_sync_peek_fence(struct loonggpu_sync *sync,
  * loonggpu_sync_get_fence - get the next fence from the sync object
  *
  * @sync: sync object to use
- * @explicit: true if the next fence is explicit
  *
  * Get and removes the next fence from the sync object not signaled yet.
  */
-struct dma_fence *loonggpu_sync_get_fence(struct loonggpu_sync *sync, bool *explicit)
+struct dma_fence *loonggpu_sync_get_fence(struct loonggpu_sync *sync)
 {
 	struct loonggpu_sync_entry *e;
 	struct hlist_node *tmp;
@@ -242,8 +241,6 @@ struct dma_fence *loonggpu_sync_get_fence(struct loonggpu_sync *sync, bool *expl
 	hash_for_each_safe(sync->fences, i, tmp, e, node) {
 
 		f = e->fence;
-		if (explicit)
-			*explicit = e->explicit;
 
 		hash_del(&e->node);
 		kmem_cache_free(loonggpu_sync_slab, e);

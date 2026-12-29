@@ -1420,13 +1420,13 @@ void loonggpu_bo_fence(struct loonggpu_bo *bo, struct dma_fence *fence,
 static int loonggpu_bo_sync_wait_resv(struct loonggpu_device *adev,
 				      struct dma_resv *resv,
 				      enum loonggpu_sync_mode sync_mode,
-				      void *owner, bool intr, bool explicit)
+				      void *owner, bool intr);
 {
 	struct loonggpu_sync sync;
 	int r;
 
 	loonggpu_sync_create(&sync);
-	loonggpu_sync_resv(adev, &sync, resv, sync_mode, owner, explicit);
+	loonggpu_sync_resv(adev, &sync, resv, sync_mode, owner);
 	r = loonggpu_sync_wait(&sync, intr);
 	loonggpu_sync_free(&sync);
 
@@ -1445,12 +1445,12 @@ static int loonggpu_bo_sync_wait_resv(struct loonggpu_device *adev,
  */
 int loonggpu_bo_sync_wait(struct loonggpu_bo *bo,
 			  enum loonggpu_sync_mode sync_mode,
-			  void *owner, bool intr, bool explicit)
+			  void *owner, bool intr)
 {
 	struct loonggpu_device *adev = loonggpu_ttm_adev(bo->tbo.bdev);
 
 	return loonggpu_bo_sync_wait_resv(adev, bo->tbo.base.resv,
-					  sync_mode, owner, intr, explicit);
+					  sync_mode, owner, intr);
 }
 
 /**

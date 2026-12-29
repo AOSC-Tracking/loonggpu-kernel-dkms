@@ -28,15 +28,14 @@ struct loonggpu_sync {
 void loonggpu_sync_create(struct loonggpu_sync *sync);
 int loonggpu_sync_fence(struct loonggpu_device *ldev, struct loonggpu_sync *sync,
 			struct dma_fence *f);
-int loonggpu_sync_resv(struct loonggpu_device *adev,
-		     struct loonggpu_sync *sync,
-		     struct dma_resv *resv,
-		     enum loonggpu_sync_mode mode,
-		     void *owner,
-		     bool explicit_sync);
+int loonggpu_sync_resv(struct loonggpu_device *ldev,
+		       struct loonggpu_sync *sync,
+		       struct dma_resv *resv,
+		       enum loonggpu_sync_mode mode,
+		       void *owner);
 struct dma_fence *loonggpu_sync_peek_fence(struct loonggpu_sync *sync,
 				     struct loonggpu_ring *ring);
-struct dma_fence *loonggpu_sync_get_fence(struct loonggpu_sync *sync, bool *explicit);
+struct dma_fence *loonggpu_sync_get_fence(struct loonggpu_sync *sync);
 int loonggpu_sync_clone(struct loonggpu_sync *source, struct loonggpu_sync *clone);
 int loonggpu_sync_wait(struct loonggpu_sync *sync, bool intr);
 void loonggpu_sync_free(struct loonggpu_sync *sync);

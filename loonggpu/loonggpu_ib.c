@@ -136,7 +136,7 @@ int loonggpu_ib_schedule(struct loonggpu_ring *ring, unsigned num_ibs,
 
 	need_ctx_switch = ring->current_ctx != fence_ctx;
 	if (ring->funcs->emit_pipeline_sync && job &&
-	    ((tmp = loonggpu_sync_get_fence(&job->sched_sync, NULL)) ||
+	    ((tmp = loonggpu_sync_get_fence(&job->sched_sync)) ||
 	    loonggpu_vm_need_pipeline_sync(ring, job))) {
 		need_pipe_sync = true;
 		dma_fence_put(tmp);
