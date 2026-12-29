@@ -242,7 +242,7 @@ void loonggpu_gem_object_close(struct drm_gem_object *obj,
 	}
 	bo_va = loonggpu_vm_bo_find(vm, bo);
 	if (bo_va && --bo_va->ref_count == 0) {
-		loonggpu_vm_bo_rmv(adev, bo_va);
+		loonggpu_vm_bo_del(adev, bo_va);
 
 		if (loonggpu_vm_ready(vm)) {
 			struct dma_fence *fence = NULL;

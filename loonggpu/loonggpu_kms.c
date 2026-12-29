@@ -716,7 +716,7 @@ void loonggpu_driver_postclose_kms(struct drm_device *dev,
 
 	pm_runtime_get_sync(dev->dev);
 
-	loonggpu_vm_bo_rmv(adev, fpriv->prt_va);
+	loonggpu_vm_bo_del(adev, fpriv->prt_va);
 
 	pasid = fpriv->vm.pasid;
 	pd = loonggpu_bo_ref(fpriv->vm.root.base.bo);

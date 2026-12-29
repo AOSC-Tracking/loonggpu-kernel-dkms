@@ -1024,7 +1024,7 @@ unwind:
 		return ret;
 	if (attachment[i]->bo_va) {
 		loonggpu_bo_reserve(bo[i], true);
-		loonggpu_vm_bo_rmv(adev, attachment[i]->bo_va);
+		loonggpu_vm_bo_del(adev, attachment[i]->bo_va);
 		loonggpu_bo_unreserve(bo[i]);
 		list_del(&attachment[i]->list);
 	}
@@ -1040,7 +1040,7 @@ static void kcd_mem_detach(struct kcd_mem_attachment *attachment)
 
 	pr_debug("\t remove VA 0x%llx in entry %p\n",
 			attachment->va, attachment);
-	loonggpu_vm_bo_rmv(attachment->adev, attachment->bo_va);
+	loonggpu_vm_bo_del(attachment->adev, attachment->bo_va);
 	lg_drm_gem_object_put(&bo->tbo.base);
 	list_del(&attachment->list);
 	kfree(attachment);

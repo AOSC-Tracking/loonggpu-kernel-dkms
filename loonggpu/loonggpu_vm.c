@@ -1962,7 +1962,7 @@ void loonggpu_vm_bo_trace_cs(struct loonggpu_vm *vm, struct ww_acquire_ctx *tick
 }
 
 /**
- * loonggpu_vm_bo_rmv - remove a bo to a specific vm
+ * loonggpu_vm_bo_del - remove a bo to a specific vm
  *
  * @ldev: loonggpu_device pointer
  * @bo_va: requested bo_va
@@ -1971,7 +1971,7 @@ void loonggpu_vm_bo_trace_cs(struct loonggpu_vm *vm, struct ww_acquire_ctx *tick
  *
  * Object have to be reserved!
  */
-void loonggpu_vm_bo_rmv(struct loonggpu_device *ldev,
+void loonggpu_vm_bo_del(struct loonggpu_device *ldev,
 		      struct loonggpu_bo_va *bo_va)
 {
 	struct loonggpu_bo_va_mapping *mapping, *next;

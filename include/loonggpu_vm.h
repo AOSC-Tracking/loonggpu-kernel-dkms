@@ -339,8 +339,8 @@ int loonggpu_vm_bo_clear_mappings(struct loonggpu_device *adev,
 struct loonggpu_bo_va_mapping *loonggpu_vm_bo_lookup_mapping(struct loonggpu_vm *vm,
 							 uint64_t addr);
 void loonggpu_vm_bo_trace_cs(struct loonggpu_vm *vm, struct ww_acquire_ctx *ticket);
-void loonggpu_vm_bo_rmv(struct loonggpu_device *adev,
-		      struct loonggpu_bo_va *bo_va);
+void loonggpu_vm_bo_del(struct loonggpu_device *adev,
+			struct loonggpu_bo_va *bo_va);
 void loonggpu_vm_adjust_size(struct loonggpu_device *adev, uint32_t min_vm_size,
 			   unsigned max_level, unsigned max_bits);
 int loonggpu_vm_ioctl(struct drm_device *dev, void *data, struct drm_file *filp);
