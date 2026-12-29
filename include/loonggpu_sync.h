@@ -26,8 +26,8 @@ struct loonggpu_sync {
 };
 
 void loonggpu_sync_create(struct loonggpu_sync *sync);
-int loonggpu_sync_fence(struct loonggpu_device *adev, struct loonggpu_sync *sync,
-		      struct dma_fence *f, bool explicit);
+int loonggpu_sync_fence(struct loonggpu_device *ldev, struct loonggpu_sync *sync,
+			struct dma_fence *f);
 int loonggpu_sync_resv(struct loonggpu_device *adev,
 		     struct loonggpu_sync *sync,
 		     struct dma_resv *resv,

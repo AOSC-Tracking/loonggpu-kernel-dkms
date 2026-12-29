@@ -179,7 +179,7 @@ static int loonggpu_vmid_grab_idle(struct loonggpu_ring *ring,
 	int r;
 
 	if (!dma_fence_is_signaled(ring->vmid_wait))
-		return loonggpu_sync_fence(adev, sync, ring->vmid_wait, false);
+		return loonggpu_sync_fence(adev, sync, ring->vmid_wait);
 
 	fences = kmalloc_array(id_mgr->num_ids, sizeof(void *), GFP_KERNEL);
 	if (!fences)
@@ -214,7 +214,7 @@ static int loonggpu_vmid_grab_idle(struct loonggpu_ring *ring,
 			return -ENOMEM;
 		}
 
-		r = loonggpu_sync_fence(adev, sync, &array->base, false);
+		r = loonggpu_sync_fence(adev, sync, &array->base);
 		dma_fence_put(ring->vmid_wait);
 		ring->vmid_wait = &array->base;
 		return r;
@@ -261,7 +261,7 @@ static int loonggpu_vmid_grab_reserved(struct loonggpu_vm *vm,
 		tmp = loonggpu_sync_peek_fence(&(*id)->active, ring);
 		if (tmp) {
 			*id = NULL;
-			return loonggpu_sync_fence(adev, sync, tmp, false);
+			return loonggpu_sync_fence(adev, sync, tmp);
 		}
 		needs_flush = true;
 	}
@@ -270,7 +270,7 @@ static int loonggpu_vmid_grab_reserved(struct loonggpu_vm *vm,
 	* user of the VMID.
 	*/
 	r = loonggpu_sync_fence(ring->adev, &(*id)->active,
-				&job->base.s_fence->finished, false);
+				&job->base.s_fence->finished);
 	if (r)
 		return r;
 
@@ -328,8 +328,7 @@ static int loonggpu_vmid_grab_used(struct loonggpu_vm *vm,
 		 * user of the VMID.
 		 */
 		r = loonggpu_sync_fence(ring->adev, &(*id)->active,
-					&job->base.s_fence->finished,
-					false);
+					&job->base.s_fence->finished);
 		if (r)
 			return r;
 
@@ -383,8 +382,7 @@ int loonggpu_vmid_grab(struct loonggpu_vm *vm, struct loonggpu_ring *ring,
 
 			/* Remember this submission as user of the VMID */
 			r = loonggpu_sync_fence(ring->adev, &id->active,
-						&job->base.s_fence->finished,
-						false);
+						&job->base.s_fence->finished);
 			if (r)
 				goto error;
 

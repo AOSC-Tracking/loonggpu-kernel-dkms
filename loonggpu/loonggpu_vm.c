@@ -1265,7 +1265,7 @@ int loonggpu_vm_bo_update_mapping(struct loonggpu_device *ldev,
 		addr = 0;
 	}
 
-	r = loonggpu_sync_fence(ldev, &job->sync, exclusive, false);
+	r = loonggpu_sync_fence(ldev, &job->sync, exclusive);
 	if (r)
 		goto error_free;
 

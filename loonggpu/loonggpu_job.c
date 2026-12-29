@@ -158,7 +158,7 @@ static struct dma_fence *loonggpu_job_dependency(struct drm_sched_job *sched_job
 	if (fence && explicit) {
 		if (lg_drm_sched_dependency_optimized(fence, s_entity)) {
 			r = loonggpu_sync_fence(ring->adev, &job->sched_sync,
-					      fence, false);
+						fence);
 			if (r)
 				DRM_ERROR("Error adding fence (%d)\n", r);
 		}

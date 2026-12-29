@@ -793,7 +793,7 @@ static int loonggpu_cs_vm_handling(struct loonggpu_cs_parser *p)
 		return r;
 
 	r = loonggpu_sync_fence(adev, &p->job->sync,
-			      fpriv->prt_va->last_pt_update, false);
+				fpriv->prt_va->last_pt_update);
 	if (r)
 		return r;
 
@@ -814,7 +814,7 @@ static int loonggpu_cs_vm_handling(struct loonggpu_cs_parser *p)
 			return r;
 
 		f = bo_va->last_pt_update;
-		r = loonggpu_sync_fence(adev, &p->job->sync, f, false);
+		r = loonggpu_sync_fence(adev, &p->job->sync, f);
 		if (r)
 			return r;
 	}
@@ -827,7 +827,7 @@ static int loonggpu_cs_vm_handling(struct loonggpu_cs_parser *p)
 	if (r)
 		return r;
 
-	r = loonggpu_sync_fence(adev, &p->job->sync, vm->last_update, false);
+	r = loonggpu_sync_fence(adev, &p->job->sync, vm->last_update);
 	if (r)
 		return r;
 
@@ -942,8 +942,7 @@ static int loonggpu_cs_process_fence_dep(struct loonggpu_cs_parser *p,
 			loonggpu_ctx_put(ctx);
 			return r;
 		} else if (fence) {
-			r = loonggpu_sync_fence(p->adev, &p->job->sync, fence,
-					true);
+			r = loonggpu_sync_fence(p->adev, &p->job->sync, fence);
 			dma_fence_put(fence);
 			loonggpu_ctx_put(ctx);
 			if (r)
@@ -964,7 +963,7 @@ static int loonggpu_syncobj_lookup_and_add_to_sync(struct loonggpu_cs_parser *p,
 	if (r)
 		return r;
 
-	r = loonggpu_sync_fence(p->adev, &p->job->sync, fence, true);
+	r = loonggpu_sync_fence(p->adev, &p->job->sync, fence);
 	dma_fence_put(fence);
 
 	return r;

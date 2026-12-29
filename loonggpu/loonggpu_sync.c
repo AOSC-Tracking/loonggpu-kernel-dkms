@@ -5,7 +5,6 @@
 struct loonggpu_sync_entry {
 	struct hlist_node	node;
 	struct dma_fence	*fence;
-	bool	explicit;
 };
 
 static struct kmem_cache *loonggpu_sync_slab;
@@ -99,7 +98,8 @@ static void loonggpu_sync_keep_later(struct dma_fence **keep,
  * Tries to add the fence to an existing hash entry. Returns true when an entry
  * was found, false otherwise.
  */
-static bool loonggpu_sync_add_later(struct loonggpu_sync *sync, struct dma_fence *f, bool explicit)
+static bool loonggpu_sync_add_later(struct loonggpu_sync *sync,
+				    struct dma_fence *f)
 {
 	struct loonggpu_sync_entry *e;
 
@@ -108,10 +108,6 @@ static bool loonggpu_sync_add_later(struct loonggpu_sync *sync, struct dma_fence
 			continue;
 
 		loonggpu_sync_keep_later(&e->fence, f);
-
-		/* Preserve eplicit flag to not loose pipe line sync */
-		e->explicit |= explicit;
-
 		return true;
 	}
 	return false;
@@ -124,25 +120,23 @@ static bool loonggpu_sync_add_later(struct loonggpu_sync *sync, struct dma_fence
  * @fence: fence to sync to
  *
  */
-int loonggpu_sync_fence(struct loonggpu_device *adev, struct loonggpu_sync *sync,
-		      struct dma_fence *f, bool explicit)
+int loonggpu_sync_fence(struct loonggpu_device *ldev, struct loonggpu_sync *sync,
+			struct dma_fence *f)
 {
 	struct loonggpu_sync_entry *e;
 
 	if (!f)
 		return 0;
-	if (loonggpu_sync_same_dev(adev, f) &&
+	if (loonggpu_sync_same_dev(ldev, f) &&
 	    loonggpu_sync_get_owner(f) == LOONGGPU_FENCE_OWNER_VM)
 		sync->last_vm_update = max(sync->last_vm_update, f->seqno);
 
-	if (loonggpu_sync_add_later(sync, f, explicit))
+	if (loonggpu_sync_add_later(sync, f))
 		return 0;
 
 	e = kmem_cache_alloc(loonggpu_sync_slab, GFP_KERNEL);
 	if (!e)
 		return -ENOMEM;
-
-	e->explicit = explicit;
 
 	hash_add(sync->fences, &e->node, f->context);
 	e->fence = dma_fence_get(f);
@@ -159,10 +153,10 @@ int loonggpu_sync_fence(struct loonggpu_device *adev, struct loonggpu_sync *sync
  * Sync to the fence
  */
 int loonggpu_sync_resv(struct loonggpu_device *adev,
-		     struct loonggpu_sync *sync,
-		     struct dma_resv *resv,
-		     enum loonggpu_sync_mode mode,
-		     void *owner, bool explicit_sync)
+		       struct loonggpu_sync *sync,
+		       struct dma_resv *resv,
+		       enum loonggpu_sync_mode mode,
+		       void *owner)
 {
 	struct dma_resv_iter cursor;
 	struct dma_fence *f;
@@ -176,8 +170,7 @@ int loonggpu_sync_resv(struct loonggpu_device *adev,
 			struct dma_fence *tmp = dma_fence_chain_contained(f);
 			if (loonggpu_sync_test_fence(adev, mode, owner,
 						     tmp)) {
-				r = loonggpu_sync_fence(adev, sync, f,
-							explicit_sync);
+				r = loonggpu_sync_fence(adev, sync, f);
 				dma_fence_put(f);
 				if (r)
 					return r;
@@ -282,7 +275,7 @@ int loonggpu_sync_clone(struct loonggpu_sync *source, struct loonggpu_sync *clon
 	hash_for_each_safe(source->fences, i, tmp, e, node) {
 		f = e->fence;
 		if (!dma_fence_is_signaled(f)) {
-			r = loonggpu_sync_fence(NULL, clone, f, e->explicit);
+			r = loonggpu_sync_fence(NULL, clone, f);
 			if (r)
 				return r;
 		} else {
