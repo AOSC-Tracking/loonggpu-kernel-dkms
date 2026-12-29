@@ -32,6 +32,48 @@
  * SI supports 16.
  */
 
+static void loonggpu_vm_bo_evicted(struct loonggpu_vm_bo_base *vm_bo)
+{
+	struct loonggpu_vm *vm = vm_bo->vm;
+	struct loonggpu_bo *bo = vm_bo->bo;
+
+	vm_bo->moved = true;
+	if (bo->tbo.type == ttm_bo_type_kernel)
+		list_move(&vm_bo->vm_status, &vm->evicted);
+	else
+		list_move_tail(&vm_bo->vm_status, &vm->evicted);
+}
+
+static void loonggpu_vm_bo_relocated(struct loonggpu_vm_bo_base *vm_bo)
+{
+	list_move(&vm_bo->vm_status, &vm_bo->vm->relocated);
+}
+
+static void loonggpu_vm_bo_moved(struct loonggpu_vm_bo_base *vm_bo)
+{
+	list_move(&vm_bo->vm_status, &vm_bo->vm->moved);
+}
+
+static void loonggpu_vm_bo_idle(struct loonggpu_vm_bo_base *vm_bo)
+{
+	list_move(&vm_bo->vm_status, &vm_bo->vm->idle);
+	vm_bo->moved = false;
+}
+
+static void loonggpu_vm_bo_invalidated(struct loonggpu_vm_bo_base *vm_bo)
+{
+	spin_lock(&vm_bo->vm->invalidated_lock);
+	list_move(&vm_bo->vm_status, &vm_bo->vm->invalidated);
+	spin_unlock(&vm_bo->vm->invalidated_lock);
+}
+
+static void loonggpu_vm_bo_done(struct loonggpu_vm_bo_base *vm_bo)
+{
+	spin_lock(&vm_bo->vm->invalidated_lock);
+	list_del_init(&vm_bo->vm_status);
+	spin_unlock(&vm_bo->vm->invalidated_lock);
+}
+
 /**
  * loonggpu_vm_bo_base_init - Adds bo to the list of bos associated with the vm
  *
@@ -64,9 +106,9 @@ static void loonggpu_vm_bo_base_init(struct loonggpu_vm_bo_base *base,
 		return;
 
 	if (bo->tbo.type == ttm_bo_type_kernel)
-		list_move(&base->vm_status, &vm->relocated);
+		loonggpu_vm_bo_relocated(base);
 	else
-		list_move(&base->vm_status, &vm->idle);
+		loonggpu_vm_bo_idle(base);
 
 	if (bo->preferred_domains &
 	    loonggpu_mem_type_to_domain(bo->tbo.resource->mem_type))
@@ -77,8 +119,7 @@ static void loonggpu_vm_bo_base_init(struct loonggpu_vm_bo_base *base,
 	 * is currently evicted. add the bo to the evicted list to make sure it
 	 * is validated on next vm use to avoid fault.
 	 * */
-	list_move_tail(&base->vm_status, &vm->evicted);
-	base->moved = true;
+	loonggpu_vm_bo_evicted(base);
 }
 
 static u32 loonggpu_get_pde_pte_size (struct loonggpu_device *ldev)
@@ -264,11 +305,11 @@ int loonggpu_vm_validate_pt_bos(struct loonggpu_device *ldev, struct loonggpu_vm
 		}
 
 		if (bo->tbo.type != ttm_bo_type_kernel) {
-			list_move(&bo_base->vm_status, &vm->moved);
+			loonggpu_vm_bo_moved(bo_base);
 		} else {
 			if (vm->use_cpu_for_update)
 				r = loonggpu_bo_kmap(bo, NULL);
-			list_move(&bo_base->vm_status, &vm->relocated);
+			loonggpu_vm_bo_relocated(bo_base);
 		}
 	}
 
@@ -898,7 +939,7 @@ static void loonggpu_vm_invalidate_level(struct loonggpu_device *ldev,
 			continue;
 
 		if (!entry->base.moved)
-			list_move(&entry->base.vm_status, &vm->relocated);
+			loonggpu_vm_bo_relocated(&entry->base);
 		loonggpu_vm_invalidate_level(ldev, vm, entry, level + 1);
 	}
 }
@@ -953,8 +994,7 @@ restart:
 		bo_base = list_first_entry(&vm->relocated,
 					   struct loonggpu_vm_bo_base,
 					   vm_status);
-		bo_base->moved = false;
-		list_move(&bo_base->vm_status, &vm->idle);
+		loonggpu_vm_bo_idle(bo_base);
 
 		bo = bo_base->bo->parent;
 		if (!bo)
@@ -1421,13 +1461,11 @@ int loonggpu_vm_bo_update(struct loonggpu_device *ldev,
 		u32 mem_type = bo->tbo.resource->mem_type;
 
 		if (!(bo->preferred_domains & loonggpu_mem_type_to_domain(mem_type)))
-			list_move_tail(&bo_va->base.vm_status, &vm->evicted);
+			loonggpu_vm_bo_evicted(&bo_va->base);
 		else
-			list_move(&bo_va->base.vm_status, &vm->idle);
+			loonggpu_vm_bo_idle(&bo_va->base);
 	} else {
-		spin_lock(&vm->invalidated_lock);
-		list_del_init(&bo_va->base.vm_status);
-		spin_unlock(&vm->invalidated_lock);
+		loonggpu_vm_bo_done(&bo_va->base);
 	}
 
 	list_splice_init(&bo_va->invalids, &bo_va->valids);
@@ -1626,7 +1664,7 @@ static void loonggpu_vm_bo_insert_map(struct loonggpu_device *ldev,
 		root_resv = to_dma_resv(vm->root.base.bo);
 
 		if (resv == root_resv && !bo_va->base.moved)
-			list_move(&bo_va->base.vm_status, &vm->moved);
+			loonggpu_vm_bo_moved(&bo_va->base);
 	}
 
 	trace_loonggpu_vm_bo_map(bo_va, mapping);
@@ -2023,30 +2061,22 @@ void loonggpu_vm_bo_invalidate(struct loonggpu_device *ldev,
 		struct loonggpu_vm *vm = bo_base->vm;
 		struct dma_resv *root_resv = to_dma_resv(vm->root.base.bo);
 		struct dma_resv *resv = to_dma_resv(bo);
-		bool was_moved = bo_base->moved;
 
-		bo_base->moved = true;
 		if (evicted && resv == root_resv) {
-			if (bo->tbo.type == ttm_bo_type_kernel)
-				list_move(&bo_base->vm_status, &vm->evicted);
-			else
-				list_move_tail(&bo_base->vm_status,
-					       &vm->evicted);
+			loonggpu_vm_bo_evicted(bo_base);
 			continue;
 		}
 
-		if (was_moved)
+		if (bo_base->moved)
 			continue;
+		bo_base->moved = true;
 
-		if (bo->tbo.type == ttm_bo_type_kernel) {
-			list_move(&bo_base->vm_status, &vm->relocated);
-		} else if (bo->tbo.base.resv == vm->root.base.bo->tbo.base.resv) {
-			list_move(&bo_base->vm_status, &vm->moved);
-		} else {
-			spin_lock(&vm->invalidated_lock);
-			list_move(&bo_base->vm_status, &vm->invalidated);
-			spin_unlock(&vm->invalidated_lock);
-		}
+		if (bo->tbo.type == ttm_bo_type_kernel)
+			loonggpu_vm_bo_relocated(bo_base);
+		else if (bo->tbo.base.resv == vm->root.base.bo->tbo.base.resv)
+			loonggpu_vm_bo_moved(bo_base);
+		else
+			loonggpu_vm_bo_invalidated(bo_base);
 	}
 }
 
